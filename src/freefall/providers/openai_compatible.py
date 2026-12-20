@@ -100,6 +100,7 @@ class OpenAICompatibleProvider:
             payload=self.payload(messages, images, max_tokens),
             timing=self.timing,
             base_url=self.base_url,
+            model_spec=self.name,
         ):
             if "error" in ev:
                 err = ev["error"]
@@ -110,10 +111,14 @@ class OpenAICompatibleProvider:
                 choices = []
             if not isinstance(choices, list) or not all(isinstance(c, dict) for c in choices):
                 raise ProviderError(f"{self.vendor} sent invalid stream choices")
+            if len(choices) > 1 and any("index" not in c for c in choices):
+                raise ProviderError(f"{self.vendor} sent ambiguous stream choices")
             for choice in choices:
                 # The planner consumes one command stream. Never interleave alternatives.
                 if choice.get("index", 0) != 0:
                     continue
+                if choice.get("finish_reason") == "length":
+                    self.timing.truncated = True
                 delta = choice.get("delta")
                 if delta is None:
                     continue

@@ -9,14 +9,29 @@ from freefall.providers.openai_compatible import OpenAICompatibleProvider
 
 
 def collect(monkeypatch, body: str) -> list[str]:
+    return collect_with_status(monkeypatch, body)[0]
+
+
+def collect_with_status(monkeypatch, body: str) -> tuple[list[str], bool]:
     async def stream():
         transport = httpx.MockTransport(lambda _: httpx.Response(200, text=body))
         async with httpx.AsyncClient(transport=transport) as client:
             monkeypatch.setattr(_http, "client", lambda base_url: client)
             provider = OpenAICompatibleProvider("test", None, "https://example.invalid")
-            return [s async for s in provider.stream([Message("user", "hello")])]
+            chunks = [s async for s in provider.stream([Message("user", "hello")])]
+            return chunks, provider.timing.truncated
 
     return asyncio.run(stream())
+
+
+def test_comments_alone_are_not_stream_data(monkeypatch):
+    with pytest.raises(ProviderError, match="sent no stream events"):
+        collect(monkeypatch, ": keepalive\n\n")
+
+
+def test_stream_can_finish_without_text(monkeypatch):
+    assert collect(monkeypatch, "data: [DONE]\n\n") == []
+    assert collect(monkeypatch, ': keepalive\n\ndata: {"usage": {"prompt_tokens": 7}}\n\n') == []
 
 
 def test_multiline_event_keeps_nested_data_and_ignores_comments(monkeypatch):
@@ -76,3 +91,19 @@ def test_bad_delta(monkeypatch, delta):
 def test_unusable_accounting_trailer(monkeypatch):
     body = 'data: {"choices":[{"delta":{"content":"ok"}}]}\ndata: {"usage":"unavailable"}'
     assert collect(monkeypatch, body) == ["ok"]
+
+
+@pytest.mark.parametrize("suffix", ["", ',"delta":null'])
+def test_primary_length_stop_without_delta(monkeypatch, suffix):
+    body = (
+        'data: {"choices":[{"index":0,"delta":{"content":"text"}}]}\n\n'
+        'data: {"choices":[{"index":0,"finish_reason":"length"' + suffix + "}]}\n\n"
+    )
+    assert collect_with_status(monkeypatch, body) == (["text"], True)
+
+
+def test_ambiguous_unindexed_choices(monkeypatch):
+    body = 'data: {"choices":[{"delta":{"content":"a"}},{"delta":{"content":"b"}}]}'
+    with pytest.raises(ProviderError, match="ambiguous stream choices"):
+        collect(monkeypatch, body)
+    assert collect(monkeypatch, 'data: {"choices":[{"delta":{"content":"a"}}]}') == ["a"]
