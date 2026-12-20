@@ -728,9 +728,12 @@ async def bench_live(args, cfg: Config) -> int:
                     break
                 if i < args.runs or index + 1 < len(combinations):
                     await asyncio.sleep(args.pause)
-    except (asyncio.CancelledError, KeyboardInterrupt):
+    except (asyncio.CancelledError, KeyboardInterrupt) as interrupted:
         if results:
-            _write_report(out_dir / "partial-results.json", results)
+            try:
+                _write_report(out_dir / "partial-results.json", results)
+            except Exception as exc:
+                interrupted.add_note(f"Could not save partial results: {exc}")
         raise
     finally:
         subprocess.run(["pkill", "-x", "FixtureApp"], check=False)

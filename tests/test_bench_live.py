@@ -234,7 +234,8 @@ def test_overlay_client_runs_the_same_client_with_the_companion():
         bench.client_args("app")
 
 
-def test_bench_runs_each_client_and_writes_the_summary(monkeypatch, tmp_path):
+@pytest.mark.parametrize("cancel", [False, True])
+def test_bench_runs_each_client_and_writes_the_summary(monkeypatch, tmp_path, cancel):
     import json
 
     from freefall.cli import build_parser
@@ -279,6 +280,23 @@ def test_bench_runs_each_client_and_writes_the_summary(monkeypatch, tmp_path):
             str(tmp_path / "results.json"),
         ]
     )
+    if cancel:
+        interrupted = asyncio.CancelledError("stop benchmark")
+        pause.side_effect = interrupted
+        writes = []
+
+        def fail_write(path, results):
+            writes.append((path, len(results)))
+            raise OSError("out of space")
+
+        monkeypatch.setattr(bench_live, "_write_report", fail_write)
+        with pytest.raises(asyncio.CancelledError) as caught:
+            asyncio.run(bench_live.bench_live(args, Config()))
+        assert caught.value is interrupted
+        assert writes == [(tmp_path / "partial-results.json", 1)]
+        assert "out of space" in interrupted.__notes__[0]
+        return
+
     assert asyncio.run(bench_live.bench_live(args, Config())) == 1  # an overlay run failed
     assert pause.await_count == 3
     assert seen == [
