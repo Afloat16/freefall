@@ -42,6 +42,7 @@ from pathlib import Path
 from .audio.sources import resample
 from .config import Config
 from .console import pad
+from .typed_text import scrub, scrub_obj
 
 # A person pauses between the two instructions; `say` needs the pause spelled out.
 REQUEST = "Search for Jev, J E V. [[slnc 800]] Then open the second result."
@@ -407,7 +408,7 @@ class Bench:
                     f"error {e}" for e in summ["errors"]
                 ]
                 (self.out_dir / f"trace-{tag}-{i}.json").write_text(
-                    json.dumps(agent.trace, indent=1, default=str), encoding="utf-8"
+                    json.dumps(scrub_obj(agent.trace), indent=1, default=lambda o: scrub(str(o))), encoding="utf-8"
                 )
                 audio.cancel()
                 await asyncio.gather(audio, return_exceptions=True)
@@ -659,7 +660,8 @@ def _write_report(out: Path, results: list[RunResult]) -> None:
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         staged = Path(tmp) / "report.json"
         with staged.open("w", encoding="utf-8") as f:
-            json.dump({"summary": summary(results), "runs": [asdict(r) for r in results]}, f, indent=1)
+            report = {"summary": summary(results), "runs": [asdict(r) for r in results]}
+            json.dump(scrub_obj(report), f, indent=1)
         staged.replace(target)
 
 
