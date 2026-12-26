@@ -22,7 +22,8 @@ MUST_CONFIRM = [
     ("macos", "cmd+q"),
     ("macos", "cmd+w"),
     ("macos", "command+q"),
-    ("macos", "cmd+shift+q"),  # log out: contains cmd+q
+    # cmd+shift+q logs out: refused unless the request names it
+    # (tests/test_system_items_ask.py).
     ("macos", "cmd+option+w"),  # close every window
     ("macos", "cmd+shift+w"),
     ("windows", "alt+f4"),
@@ -65,7 +66,15 @@ def test_a_held_modifier_then_q_or_w_asks_too(monkeypatch, platform):
 
 @pytest.mark.parametrize(
     "platform, combo",
-    [("macos", "cmd+t"), ("macos", "cmd+r"), ("windows", "ctrl+t"), ("windows", "win+l"), ("linux", "ctrl+l")],
+    [
+        ("macos", "cmd+t"),
+        ("macos", "cmd+r"),
+        ("macos", "cmd+l"),
+        ("windows", "ctrl+t"),
+        ("windows", "win+e"),
+        ("linux", "ctrl+l"),
+        ("linux", "super+l"),
+    ],
 )
 def test_other_shortcuts_do_not_ask_by_rule(monkeypatch, platform, combo):
     as_brain_host(monkeypatch, platform)
